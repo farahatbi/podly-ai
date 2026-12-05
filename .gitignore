@@ -1,0 +1,19 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env.local
+
+# Python / Node
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+frontend/.next/
+
+# Local data & media
+backend/podly.db
+backend/storage/
+
+*.log

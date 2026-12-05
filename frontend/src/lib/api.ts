@@ -1,0 +1,275 @@
+import {
+  CaptionSegment,
+  ChatMessage,
+  ClipItem,
+  DashboardStats,
+  DiscoverFavorite,
+  DiscoverPlaylist,
+  DiscoverMessage,
+  DiscoverSession,
+  DiscoveryRecommendation,
+  ProjectItem,
+  SystemStatus,
+  MusicRecognitionResult,
+} from "./types";
+
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8001";
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      detail = data.detail || detail;
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+export const api = {
+  getStatus: () => apiFetch<SystemStatus>("/api/status"),
+  identifyMusic: (audio: Blob) => {
+    const form = new FormData();
+    form.append("file", audio, "podly-capture.webm");
+    return apiFetch<MusicRecognitionResult>("/api/music/identify", {
+      method: "POST",
+      body: form,
+    });
+  },
+  saveApiKey: (provider: "groq" | "openai" | "gemini" | "audd", apiKey: string) =>
+    apiFetch<SystemStatus>("/api/settings/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider, api_key: apiKey }),
+    }),
+  getStats: () => apiFetch<DashboardStats>("/api/stats"),
+  listProjects: (q?: string, status?: string) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (status && status !== "all") params.set("status", status);
+    const qs = params.toString();
+    return apiFetch<ProjectItem[]>(`/api/projects${qs ? `?${qs}` : ""}`);
+  },
+  getProject: (id: string) => apiFetch<ProjectItem>(`/api/projects/${id}`),
+  deleteProject: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/projects/${id}`, { method: "DELETE" }),
+  updateProjectSettings: (
+    id: string,
+    payload: Partial<
+      Pick<
+        ProjectItem,
+        | "title"
+        | "caption_style"
+        | "caption_font_size"
+        | "aspect_ratio"
+        | "target_platform"
+      >
+    >
+  ) =>
+    apiFetch<ProjectItem>(`/api/projects/${id}/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  analyzeProject: (id: string, instruction = "", count = 4) =>
+    apiFetch<ProjectItem>(`/api/projects/${id}/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instruction, count }),
+    }),
+  renderProject: (id: string) =>
+    apiFetch<ProjectItem>(`/api/projects/${id}/render`, { method: "POST" }),
+  updateClip: (
+    clipId: string,
+    payload: {
+      title?: string;
+      start_time?: number;
+      end_time?: number;
+      captions?: CaptionSegment[];
+      is_selected?: boolean;
+      hooks?: string[];
+      social_title?: string;
+      social_description?: string;
+      hashtags?: string[];
+    }
+  ) =>
+    apiFetch<ClipItem>(`/api/clips/${clipId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  regenerateClip: (clipId: string) =>
+    apiFetch<ClipItem>(`/api/clips/${clipId}/regenerate`, { method: "POST" }),
+  regenerateClipHooks: (clipId: string) =>
+    apiFetch<ClipItem>(`/api/clips/${clipId}/hooks`, { method: "POST" }),
+  getChatHistory: (projectId?: string | null) => {
+    const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+    return apiFetch<ChatMessage[]>(`/api/chat${qs}`);
+  },
+  sendChat: (message: string, projectId?: string | null) =>
+    apiFetch<{
+      assistant_message: ChatMessage;
+      project: ProjectItem | null;
+      clips: ClipItem[];
+    }>("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, project_id: projectId || null }),
+    }),
+  getDiscoverSessions: () =>
+    apiFetch<DiscoverSession[]>("/api/discover/sessions"),
+  getDiscoverSession: (sessionId: string) =>
+    apiFetch<{ session: DiscoverSession; messages: DiscoverMessage[] }>(
+      `/api/discover/sessions/${sessionId}`
+    ),
+  deleteDiscoverSession: (sessionId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/discover/sessions/${sessionId}`, {
+      method: "DELETE",
+    }),
+  listFavorites: () =>
+    apiFetch<DiscoverFavorite[]>("/api/discover/favorites"),
+  exploreRecommendations: (kind: "music" | "podcast", query: string) => {
+    const params = new URLSearchParams({ kind, q: query, limit: "8" });
+    return apiFetch<DiscoveryRecommendation[]>(`/api/discover/explore?${params}`);
+  },
+  addFavorite: (rec: DiscoveryRecommendation) =>
+    apiFetch<DiscoverFavorite>("/api/discover/favorites", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: rec.kind,
+        title: rec.title,
+        creator: rec.creator,
+        url: rec.url,
+        source: rec.source,
+        artwork_url: rec.artwork_url || "",
+        preview_url: rec.preview_url || "",
+        duration_label: rec.duration_label || "",
+        reason: rec.reason || "",
+      }),
+    }),
+  deleteFavorite: (favId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/discover/favorites/${favId}`, {
+      method: "DELETE",
+    }),
+  listPlaylists: () =>
+    apiFetch<DiscoverPlaylist[]>("/api/discover/playlists"),
+  savePlaylist: (playlist: {
+    title: string;
+    mood: string;
+    items: DiscoveryRecommendation[];
+  }) =>
+    apiFetch<DiscoverPlaylist>("/api/discover/playlists", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(playlist),
+    }),
+  deletePlaylist: (playlistId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/discover/playlists/${playlistId}`, {
+      method: "DELETE",
+    }),
+  getDiscoverChat: (sessionId?: string | null) => {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    return apiFetch<DiscoverMessage[]>(`/api/discover/chat${qs}`);
+  },
+  sendDiscoverChat: (
+    message: string,
+    sessionId?: string | null,
+    mode: "all" | "music" | "podcast" = "all",
+    mood?: string
+  ) =>
+    apiFetch<{ session: DiscoverSession; assistant_message: DiscoverMessage }>(
+      "/api/discover/chat",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message,
+          session_id: sessionId || null,
+          mode,
+          mood: mood || null,
+        }),
+      }
+    ),
+  clearDiscoverChat: () =>
+    apiFetch<{ cleared: boolean }>("/api/discover/chat", { method: "DELETE" }),
+  uploadPodcast: (
+    file: File,
+    onProgress: (pct: number) => void,
+    targetPlatform = "TikTok"
+  ): Promise<ProjectItem> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_BASE}/api/projects/upload`);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          onProgress(Math.round((ev.loaded / ev.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch {
+            reject(new Error("Invalid response from server"));
+          }
+        } else {
+          try {
+            const err = JSON.parse(xhr.responseText);
+            reject(new Error(err.detail || `Upload failed (${xhr.status})`));
+          } catch {
+            reject(new Error(`Upload failed (${xhr.status})`));
+          }
+        }
+      };
+      xhr.onerror = () => reject(new Error("Network error during upload"));
+      const form = new FormData();
+      form.append("file", file);
+      form.append("target_platform", targetPlatform);
+      xhr.send(form);
+    }),
+  projectThumbUrl: (projectId: string) =>
+    `${API_BASE}/api/media/project-thumbnail/${projectId}`,
+  projectSourceUrl: (projectId: string) =>
+    `${API_BASE}/api/media/project-source/${projectId}`,
+  clipThumbUrl: (clipId: string, cacheBust?: string) =>
+    `${API_BASE}/api/media/clip-thumbnail/${clipId}${cacheBust ? `?v=${cacheBust}` : ""}`,
+  clipVideoUrl: (clipId: string, download = false, cacheBust?: string) => {
+    const params = new URLSearchParams();
+    if (download) params.set("download", "true");
+    if (cacheBust) params.set("v", cacheBust);
+    const qs = params.toString();
+    return `${API_BASE}/api/media/clip-video/${clipId}${qs ? `?${qs}` : ""}`;
+  },
+  downloadAllUrl: (projectId: string) =>
+    `${API_BASE}/api/projects/${projectId}/download-all`,
+};
+
+export function formatBytes(bytes: number): string {
+  if (!bytes) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let val = bytes;
+  while (val >= 1024 && i < units.length - 1) {
+    val /= 1024;
+    i++;
+  }
+  return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+export function formatDuration(seconds: number): string {
+  if (!seconds || seconds < 0) return "0:00";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
