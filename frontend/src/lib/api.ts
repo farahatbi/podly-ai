@@ -16,13 +16,65 @@ import {
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8001";
 
+const ACCESS_CODE_STORAGE_KEY = "podly_access_code";
+let accessCodePrompt: Promise<string> | null = null;
+
+function cachedAccessCode(): string {
+  if (typeof window === "undefined") return "";
+  return window.sessionStorage.getItem(ACCESS_CODE_STORAGE_KEY) || "";
+}
+
+async function requestAccessCode(): Promise<string> {
+  if (typeof window === "undefined") throw new Error("Access code required");
+  const cached = cachedAccessCode();
+  if (cached) return cached;
+  if (accessCodePrompt) return accessCodePrompt;
+
+  const promptPromise = (async () => {
+    const code = window.prompt("Code d’accès Podly AI (fourni par votre professeur) :");
+    if (!code) throw new Error("Le code d’accès est nécessaire pour continuer.");
+    const response = await fetch(`${API_BASE}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    if (!response.ok) throw new Error("Code d’accès incorrect. Réessayez.");
+    window.sessionStorage.setItem(ACCESS_CODE_STORAGE_KEY, code);
+    return code;
+  })();
+  accessCodePrompt = promptPromise;
+
+  try {
+    return await promptPromise;
+  } finally {
+    if (accessCodePrompt === promptPromise) accessCodePrompt = null;
+  }
+}
+
+function withMediaAccessCode(url: string): string {
+  const code = cachedAccessCode();
+  if (!code) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}access_code=${encodeURIComponent(code)}`;
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const makeRequest = (accessCode = "") => fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
+      ...(accessCode ? { "X-Podly-Access": accessCode } : {}),
       ...(init?.headers || {}),
     },
   });
+  let res = await makeRequest(cachedAccessCode());
+  if (res.status === 401) {
+    const errorBody = await res.clone().json().catch(() => null);
+    if (errorBody?.detail === "Access code required") {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem(ACCESS_CODE_STORAGE_KEY);
+      }
+      res = await makeRequest(await requestAccessCode());
+    }
+  }
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
@@ -203,14 +255,18 @@ export const api = {
     ),
   clearDiscoverChat: () =>
     apiFetch<{ cleared: boolean }>("/api/discover/chat", { method: "DELETE" }),
-  uploadPodcast: (
+  uploadPodcast: async (
     file: File,
     onProgress: (pct: number) => void,
     targetPlatform = "TikTok"
-  ): Promise<ProjectItem> =>
-    new Promise((resolve, reject) => {
+  ): Promise<ProjectItem> => {
+    // Resolve the optional shared access gate before opening the progress-aware upload.
+    await api.getStatus();
+    const accessCode = cachedAccessCode();
+    return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${API_BASE}/api/projects/upload`);
+      if (accessCode) xhr.setRequestHeader("X-Podly-Access", accessCode);
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable) {
           onProgress(Math.round((ev.loaded / ev.total) * 100));
@@ -237,22 +293,23 @@ export const api = {
       form.append("file", file);
       form.append("target_platform", targetPlatform);
       xhr.send(form);
-    }),
+    });
+  },
   projectThumbUrl: (projectId: string) =>
-    `${API_BASE}/api/media/project-thumbnail/${projectId}`,
+    withMediaAccessCode(`${API_BASE}/api/media/project-thumbnail/${projectId}`),
   projectSourceUrl: (projectId: string) =>
-    `${API_BASE}/api/media/project-source/${projectId}`,
+    withMediaAccessCode(`${API_BASE}/api/media/project-source/${projectId}`),
   clipThumbUrl: (clipId: string, cacheBust?: string) =>
-    `${API_BASE}/api/media/clip-thumbnail/${clipId}${cacheBust ? `?v=${cacheBust}` : ""}`,
+    withMediaAccessCode(`${API_BASE}/api/media/clip-thumbnail/${clipId}${cacheBust ? `?v=${cacheBust}` : ""}`),
   clipVideoUrl: (clipId: string, download = false, cacheBust?: string) => {
     const params = new URLSearchParams();
     if (download) params.set("download", "true");
     if (cacheBust) params.set("v", cacheBust);
     const qs = params.toString();
-    return `${API_BASE}/api/media/clip-video/${clipId}${qs ? `?${qs}` : ""}`;
+    return withMediaAccessCode(`${API_BASE}/api/media/clip-video/${clipId}${qs ? `?${qs}` : ""}`);
   },
   downloadAllUrl: (projectId: string) =>
-    `${API_BASE}/api/projects/${projectId}/download-all`,
+    withMediaAccessCode(`${API_BASE}/api/projects/${projectId}/download-all`),
 };
 
 export function formatBytes(bytes: number): string {

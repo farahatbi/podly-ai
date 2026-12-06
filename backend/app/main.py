@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import io
 import json
 import time
@@ -9,9 +10,9 @@ import httpx
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .config import (
@@ -47,10 +48,46 @@ ALLOWED_EXTENSIONS = {".mp4", ".mov", ".mp3", ".wav"}
 
 app = FastAPI(title="Podly AI Backend", version="1.0.0")
 
+
+class AccessCodeLogin(BaseModel):
+    code: str
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/api/auth/login")
+def login_with_access_code(payload: AccessCodeLogin) -> dict[str, bool]:
+    expected = settings.PODLY_ACCESS_CODE
+    if not expected or not hmac.compare_digest(payload.code, expected):
+        raise HTTPException(status_code=401, detail="Invalid access code")
+    return {"authenticated": True}
+
+
+@app.middleware("http")
+async def require_shared_access_code(request: Request, call_next):
+    expected = settings.PODLY_ACCESS_CODE
+    if (
+        not expected
+        or request.method == "OPTIONS"
+        or request.url.path in {"/api/health", "/api/auth/login"}
+        or not request.url.path.startswith("/api/")
+    ):
+        return await call_next(request)
+
+    supplied = request.headers.get("x-podly-access", "")
+    if not supplied:
+        supplied = request.query_params.get("access_code", "")
+    if not hmac.compare_digest(supplied, expected):
+        return JSONResponse(status_code=401, content={"detail": "Access code required"})
+    return await call_next(request)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
+    allow_origins=["*"] if "*" in settings.CORS_ORIGINS else settings.CORS_ORIGINS,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

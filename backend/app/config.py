@@ -40,6 +40,7 @@ class Settings:
 
     LOCAL_WHISPER_MODEL: str = "base"
     PREFER_LOCAL_WHISPER: bool = False
+    PODLY_ACCESS_CODE: str = ""
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
@@ -61,6 +62,7 @@ class Settings:
 
         self.LOCAL_WHISPER_MODEL = os.getenv("LOCAL_WHISPER_MODEL", "base").strip()
         self.PREFER_LOCAL_WHISPER = os.getenv("PREFER_LOCAL_WHISPER", "false").lower() == "true"
+        self.PODLY_ACCESS_CODE = os.getenv("PODLY_ACCESS_CODE", "").strip()
 
         self.CORS_ORIGINS = [
             origin.strip()
