@@ -30,18 +30,80 @@ async function requestAccessCode(): Promise<string> {
   if (cached) return cached;
   if (accessCodePrompt) return accessCodePrompt;
 
-  const promptPromise = (async () => {
-    const code = window.prompt("Code d’accès Podly AI (fourni par votre professeur) :");
-    if (!code) throw new Error("Le code d’accès est nécessaire pour continuer.");
-    const response = await fetch(`${API_BASE}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+  const promptPromise = new Promise<string>((resolve, reject) => {
+    const overlay = document.createElement("div");
+    overlay.className =
+      "fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm";
+    overlay.innerHTML = `
+      <section role="dialog" aria-modal="true" aria-labelledby="podly-access-title"
+        class="surface-card modal-shadow w-full max-w-md rounded-3xl border border-cyan-400/20 p-6 sm:p-8">
+        <div class="mb-5 flex items-start justify-between gap-4">
+          <div>
+            <p class="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-cyan-300">Podly AI</p>
+            <h2 id="podly-access-title" class="text-xl font-bold text-white">Accès à l’assistant</h2>
+          </div>
+          <button type="button" data-cancel aria-label="Fermer"
+            class="rounded-xl px-3 py-2 text-slate-400 hover:bg-white/5 hover:text-white">✕</button>
+        </div>
+        <p class="mb-5 text-sm leading-6 text-slate-300">
+          Saisis le code d’accès partagé par la personne qui t’a invité. Aucune clé API ne sera demandée.
+        </p>
+        <form>
+          <label for="podly-access-input" class="mb-2 block text-sm font-semibold text-slate-200">Code d’accès</label>
+          <input id="podly-access-input" type="password" autocomplete="current-password" required
+            class="mb-3 w-full rounded-2xl border border-slate-700 bg-slate-950/80 px-4 py-3 text-white outline-none transition focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20"
+            placeholder="Entre le code ici" />
+          <p data-error role="alert" class="mb-3 hidden text-sm text-rose-300"></p>
+          <div class="flex justify-end gap-3">
+            <button type="button" data-cancel
+              class="rounded-2xl border border-slate-700 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">Annuler</button>
+            <button type="submit"
+              class="btn-primary rounded-2xl px-5 py-3 text-sm font-bold disabled:cursor-wait disabled:opacity-60">Continuer</button>
+          </div>
+        </form>
+      </section>`;
+
+    const form = overlay.querySelector("form");
+    const input = overlay.querySelector<HTMLInputElement>("#podly-access-input");
+    const error = overlay.querySelector<HTMLElement>("[data-error]");
+    const submit = overlay.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const finish = (error?: Error) => {
+      overlay.remove();
+      if (error) reject(error);
+    };
+
+    overlay.querySelectorAll<HTMLButtonElement>("[data-cancel]").forEach((button) => {
+      button.addEventListener("click", () => finish(new Error("Access code entry cancelled")));
     });
-    if (!response.ok) throw new Error("Code d’accès incorrect. Réessayez.");
-    window.sessionStorage.setItem(ACCESS_CODE_STORAGE_KEY, code);
-    return code;
-  })();
+    form?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const code = input?.value.trim() || "";
+      if (!code || !submit || !error) return;
+      submit.disabled = true;
+      submit.textContent = "Vérification…";
+      error.classList.add("hidden");
+      try {
+        const response = await fetch(`${API_BASE}/api/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        if (!response.ok) throw new Error("Invalid access code");
+        window.sessionStorage.setItem(ACCESS_CODE_STORAGE_KEY, code);
+        finish();
+        resolve(code);
+      } catch {
+        error.textContent = "Code incorrect. Vérifie-le et réessaie.";
+        error.classList.remove("hidden");
+        submit.disabled = false;
+        submit.textContent = "Continuer";
+        input?.focus();
+      }
+    });
+
+    document.body.appendChild(overlay);
+    input?.focus();
+  });
   accessCodePrompt = promptPromise;
 
   try {
