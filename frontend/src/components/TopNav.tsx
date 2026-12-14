@@ -51,31 +51,17 @@ export default function TopNav({
       </div>
 
       <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onOpenKeyConfig}
-          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 transition-all shadow-[0_4px_14px_-6px_rgba(3,6,18,0.6)] ${
-            aiOnline
-              ? "border-softwhite/[0.08] bg-slate-surface text-muted hover:border-cyan-electric/40 hover:text-softwhite"
-              : "border-lavender/45 bg-slate-surface text-lavender hover:bg-slate-elevated hover:shadow-[0_0_16px_-6px_rgba(196,167,255,0.45)]"
-          }`}
-          title="Configure AI API Key"
-        >
-          <span className="relative flex h-2 w-2">
-            {aiOnline && (
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-electric opacity-60" />
-            )}
-            <span
-              className={`relative inline-flex h-2 w-2 rounded-full ${
-                aiOnline ? "bg-cyan-electric" : "bg-lavender"
-              }`}
-            />
-          </span>
-          <span className="font-ui text-xs font-medium">
-            {aiOnline ? "Agent Ready" : "Configure Key"}
-          </span>
-          {!aiOnline && <KeyRound className="h-3 w-3" />}
-        </button>
+        {!aiOnline && (
+          <button
+            type="button"
+            onClick={onOpenKeyConfig}
+            className="inline-flex items-center gap-2 rounded-full border border-lavender/45 bg-slate-surface px-3 py-1.5 text-lavender transition-all hover:bg-slate-elevated"
+            title="Configure AI API Key"
+          >
+            <KeyRound className="h-3 w-3" />
+            <span className="font-ui text-xs font-medium">Configure Key</span>
+          </button>
+        )}
 
         {activeTab !== "dashboard" && (
           <motion.button

@@ -465,19 +465,15 @@ export default function HomePage() {
       </div>
 
       <div className="pt-4 border-t border-softwhite/[0.08]">
-        <button
-          type="button"
-          onClick={() => setKeyModalOpen(true)}
-          className="flex w-full items-center justify-between rounded-xl border border-softwhite/[0.08] bg-slate-surface/70 px-3 py-2.5 font-ui text-xs text-muted hover:border-cyan-electric/35 hover:text-softwhite transition-colors"
-        >
+        <div className="flex w-full items-center justify-between rounded-xl border border-softwhite/[0.08] bg-slate-surface/70 px-3 py-2.5 font-ui text-xs text-muted">
           <span className="flex items-center gap-2">
             <KeyRound className="h-3.5 w-3.5 text-cyan-electric" />
             Source IA
           </span>
           <span className="text-[11px] text-mint font-semibold">
-            {llmReady ? "Actif" : "Configurer"}
+            {llmReady ? "Actif" : status ? "À configurer" : "Connexion…"}
           </span>
-        </button>
+        </div>
       </div>
     </div>
   );
@@ -588,20 +584,16 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setKeyModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-ui text-xs font-medium transition-all ${
-                  llmReady
-                    ? "border-softwhite/10 bg-slate-surface text-muted hover:border-cyan-electric/40 hover:text-softwhite"
-                    : "border-cyan-electric/45 bg-cyan-electric/10 text-cyan-electric hover:bg-cyan-electric/20"
-                }`}
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">
-                  {llmReady ? "API Ready" : "Configure Key"}
-                </span>
-              </button>
+              {!llmReady && status && (
+                <button
+                  type="button"
+                  onClick={() => setKeyModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-electric/45 bg-cyan-electric/10 px-3 py-1.5 font-ui text-xs font-medium text-cyan-electric transition-all hover:bg-cyan-electric/20"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Configure Key</span>
+                </button>
+              )}
             </div>
           </header>
 

@@ -18,9 +18,6 @@ services:
         value: openai/gpt-oss-120b
       - key: GROQ_WHISPER_MODEL
         value: whisper-large-v3-turbo
-      - key: PODLY_ACCESS_CODE
-        generateValue: true
-
   - type: web
     name: podly-ai-web
     runtime: node
